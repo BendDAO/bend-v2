@@ -49,6 +49,9 @@ library BorrowLogic {
 
     InterestLogic.updateInterestRates(poolData, assetData, 0, totalBorrowAmount);
 
+    // check the health factor still greater than 1.0 after borrow
+    ValidateLogic.validateHealthFactor(poolData, params.onBehalf, priceOracle);
+
     // transfer underlying asset to borrower
     VaultLogic.erc20TransferOutLiquidity(assetData, params.receiver, totalBorrowAmount);
 

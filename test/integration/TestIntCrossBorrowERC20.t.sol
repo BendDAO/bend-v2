@@ -159,4 +159,40 @@ contract TestIntCrossBorrowERC20 is TestWithCrossAction {
       address(tsBorrower1)
     );
   }
+
+  function test_RevertIf_BorrowWhenAnotherGroupHealthFactorBelowOne() public {
+    prepareWETH(tsDepositor1);
+    prepareWETH(tsBorrower1);
+    prepareCrossMAYC(tsBorrower1);
+
+    uint8[] memory borrowGroups = new uint8[](1);
+    borrowGroups[0] = tsHighRateGroupId;
+    uint256[] memory borrowAmounts = new uint256[](1);
+    borrowAmounts[0] = 8.9 ether;
+
+    tsBorrower1.crossBorrowERC20(
+      tsCommonPoolId,
+      address(tsWETH),
+      borrowGroups,
+      borrowAmounts,
+      address(tsBorrower1),
+      address(tsBorrower1)
+    );
+
+    // global HF remains above 1, but group 3 HF falls below 1 after the price drop
+    actionSetNftPrice(address(tsMAYC), 5000);
+
+    borrowGroups[0] = tsLowRateGroupId;
+    borrowAmounts[0] = 0.1 ether;
+
+    tsHEVM.expectRevert(bytes(Errors.HEALTH_FACTOR_BELOW_LIQUIDATION_THRESHOLD));
+    tsBorrower1.crossBorrowERC20(
+      tsCommonPoolId,
+      address(tsWETH),
+      borrowGroups,
+      borrowAmounts,
+      address(tsBorrower1),
+      address(tsBorrower1)
+    );
+  }
 }

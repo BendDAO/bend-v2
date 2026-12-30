@@ -364,6 +364,23 @@ library ValidateLogic {
       Errors.HEALTH_FACTOR_BELOW_LIQUIDATION_THRESHOLD
     );
 
+    for (uint256 groupId = Constants.GROUP_ID_LEND_MIN; groupId <= Constants.GROUP_ID_LEND_MAX; groupId++) {
+      if (userAccountResult.allGroupsDebtInBaseCurrency[groupId] == 0) {
+        continue;
+      }
+
+      uint256 groupHealthFactor = GenericLogic.calculateHealthFactorFromBalances(
+        userAccountResult.allGroupsCollateralInBaseCurrency[groupId],
+        userAccountResult.allGroupsDebtInBaseCurrency[groupId],
+        userAccountResult.allGroupsAvgLiquidationThreshold[groupId]
+      );
+
+      require(
+        groupHealthFactor >= Constants.HEALTH_FACTOR_LIQUIDATION_THRESHOLD,
+        Errors.HEALTH_FACTOR_BELOW_LIQUIDATION_THRESHOLD
+      );
+    }
+
     return (userAccountResult.healthFactor);
   }
 

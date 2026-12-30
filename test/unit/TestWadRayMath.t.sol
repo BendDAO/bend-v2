@@ -8,12 +8,32 @@ import '@forge-std/Test.sol';
 contract TestWadRayMath is Test {
   Vm public tsHEVM = Vm(HEVM_ADDRESS);
 
+  function wadMul(uint256 a, uint256 b) external pure returns (uint256) {
+    return WadRayMath.wadMul(a, b);
+  }
+
+  function wadDiv(uint256 a, uint256 b) external pure returns (uint256) {
+    return WadRayMath.wadDiv(a, b);
+  }
+
+  function rayMul(uint256 a, uint256 b) external pure returns (uint256) {
+    return WadRayMath.rayMul(a, b);
+  }
+
+  function rayDiv(uint256 a, uint256 b) external pure returns (uint256) {
+    return WadRayMath.rayDiv(a, b);
+  }
+
+  function wadToRay(uint256 a) external pure returns (uint256) {
+    return WadRayMath.wadToRay(a);
+  }
+
   function test_Revert_WadMul() public {
     uint256 a = type(uint256).max;
     uint256 b = type(uint256).max;
 
     tsHEVM.expectRevert();
-    WadRayMath.wadMul(a, b);
+    this.wadMul(a, b);
   }
 
   function test_Revert_WadDiv() public {
@@ -21,10 +41,10 @@ contract TestWadRayMath is Test {
     uint256 b = type(uint256).max;
 
     tsHEVM.expectRevert();
-    WadRayMath.wadDiv(a, b);
+    this.wadDiv(a, b);
 
     tsHEVM.expectRevert();
-    WadRayMath.wadDiv(a, 0);
+    this.wadDiv(a, 0);
   }
 
   function test_Revert_RayMul() public {
@@ -32,14 +52,14 @@ contract TestWadRayMath is Test {
     uint256 b = type(uint256).max;
 
     tsHEVM.expectRevert();
-    WadRayMath.rayMul(a, b);
+    this.rayMul(a, b);
   }
 
   function test_Revert_WadToRay() public {
     uint256 a = type(uint256).max;
 
     tsHEVM.expectRevert();
-    WadRayMath.wadToRay(a);
+    this.wadToRay(a);
   }
 
   function test_Revert_RayDiv() public {
@@ -47,10 +67,10 @@ contract TestWadRayMath is Test {
     uint256 b = type(uint256).max;
 
     tsHEVM.expectRevert();
-    WadRayMath.rayDiv(a, b);
+    this.rayDiv(a, b);
 
     tsHEVM.expectRevert();
-    WadRayMath.rayDiv(a, 0);
+    this.rayDiv(a, 0);
   }
 
   function test_Should_WadMul() public {
