@@ -65,3 +65,15 @@ Unlike borrow/repay, `validateIsolateRedeemBasic`/`validateIsolateRedeemLoan` on
 `_repayUserERC20Debt` iterates all groups of the debt asset sorted by borrow rate regardless of the seized collateral's `classGroup`. A liquidator can seize healthy-group collateral while the repaid debt is taken from a different (underwater) group, reducing a healthy group's collateral below its own debt and pushing its health factor below 1. This undermines the per-group health-factor isolation added at `ValidateLogic.sol:367-382`.
 
 **Suggested fix:** Restrict liquidation repayment to the debt group(s) matching the seized collateral's `classGroup`, or re-validate each group's health factor after liquidation.
+
+---
+
+## Remediation Status
+
+| # | Status | Fix | Regression Tests |
+|---|--------|-----|------------------|
+| 1 | Fixed | Removed the invalid coverage `require` in `IsolateLogic.executeIsolateLiquidate` | `TestIntIsolateLiquidate.test_Should_LiquidateWhenBidLessThanAccruedDebt` |
+| 2 | Fixed | Transfer only `totalBorrowAmount - totalExtraAmount` from bid escrow to liquidity | `TestIntIsolateLiquidate.test_Should_LiquidateWhenBidLessThanAccruedDebt` |
+| 3 | Fixed | Zero `vars.remainAmount` when the unstake fine exceeds remaining yield in both staking contracts | `TestYieldSavingsUSDS.test_Should_collectFeeToTreasuryWhenFineExceedsRemain`, `TestYieldWUSDStaking.test_Should_collectFeeToTreasuryWhenFineExceedsRemain` |
+| 4 | Fixed | Require `tokenData.owner == inputParams.msgSender` in `validateIsolateRedeemBasic` | `TestIntIsolateRedeem.test_RevertIf_RedeemByNonOwner` |
+| 5 | Fixed | Scope cross liquidation eligibility, debt calculation and repayment to the collateral's `classGroup` | `TestIntCrossLiquidateERC20.test_RevertIf_LiquidateHealthyGroupCollateral`, `TestIntCrossLiquidateERC20.test_Should_LiquidateOnlyCollateralClassGroupDebt`, `TestIntCrossLiquidateERC721.test_Should_LiquidateOnlyCollateralClassGroupDebt` |
