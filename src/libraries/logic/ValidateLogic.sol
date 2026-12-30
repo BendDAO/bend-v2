@@ -590,6 +590,14 @@ library ValidateLogic {
 
     require(inputParams.nftTokenIds.length > 0, Errors.INVALID_ID_LIST);
     validateArrayDuplicateUInt256(inputParams.nftTokenIds);
+
+    for (uint256 i = 0; i < inputParams.nftTokenIds.length; i++) {
+      DataTypes.ERC721TokenData storage tokenData = VaultLogic.erc721GetTokenData(
+        nftAssetData,
+        inputParams.nftTokenIds[i]
+      );
+      require(tokenData.owner == inputParams.msgSender, Errors.ISOLATE_LOAN_OWNER_NOT_MATCH);
+    }
   }
 
   function validateIsolateRedeemLoan(

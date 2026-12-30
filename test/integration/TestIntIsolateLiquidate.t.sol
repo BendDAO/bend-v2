@@ -209,4 +209,67 @@ contract TestIntIsolateLiquidate is TestWithIsolateAction {
     testVars.erc721BalanceAfter1 = tsBAYC.balanceOf(address(tsLiquidator1));
     assertEq(testVars.erc721BalanceAfter1, (testVars.erc721BalanceBefore1), 'tsLiquidator1 bayc balance');
   }
+
+  function test_Should_LiquidateWhenBidLessThanAccruedDebt() public {
+    TestCaseLocalVars memory testVars;
+
+    prepareWETH(tsDepositor1);
+    uint256[] memory tokenIds = prepareIsolateBAYC(tsBorrower1);
+
+    prepareBorrow(tsBorrower1, address(tsBAYC), tokenIds, address(tsWETH));
+
+    advanceTimes(365 days);
+    actionSetNftPrice(address(tsBAYC), 5000);
+    prepareAuction(tsLiquidator1, address(tsBAYC), tokenIds, address(tsWETH));
+
+    // let the debt accrue above the bid before the auction ends
+    advanceTimes(365 days);
+
+    testVars.loanDataBefore = getIsolateLoanData(tsCommonPoolId, address(tsBAYC), tokenIds);
+    for (uint256 i = 0; i < tokenIds.length; i++) {
+      testVars.totalBidAmount += testVars.loanDataBefore[i].bidAmount;
+      testVars.totalBorrowAmount += testVars.loanDataBefore[i].borrowAmount;
+    }
+    assertGt(testVars.totalBorrowAmount, testVars.totalBidAmount, 'borrow not gt bid');
+
+    uint256 extraAmount = testVars.totalBorrowAmount - testVars.totalBidAmount;
+
+    uint256 availableLiquidityBefore = getAssetData(tsCommonPoolId, address(tsWETH), Constants.ASSET_TYPE_ERC20)
+      .availableSupply;
+    testVars.poolBalanceBefore = tsWETH.balanceOf(address(tsPoolManager));
+    testVars.walletBalanceBefore1 = tsWETH.balanceOf(address(tsLiquidator1));
+    testVars.walletBalanceBefore2 = tsWETH.balanceOf(address(tsBorrower1));
+    uint256 erc721BalanceBefore1 = tsBAYC.balanceOf(address(tsLiquidator1));
+
+    uint256[] memory liquidateAmounts = new uint256[](tokenIds.length);
+    tsLiquidator1.isolateLiquidate(tsCommonPoolId, address(tsBAYC), tokenIds, address(tsWETH), liquidateAmounts, false);
+
+    testVars.loanDataAfter = getIsolateLoanData(tsCommonPoolId, address(tsBAYC), tokenIds);
+    for (uint256 i = 0; i < tokenIds.length; i++) {
+      assertEq(testVars.loanDataAfter[i].bidStartTimestamp, 0, 'bidStartTimestamp');
+      assertEq(testVars.loanDataAfter[i].firstBidder, address(0), 'firstBidder');
+      assertEq(testVars.loanDataAfter[i].lastBidder, address(0), 'lastBidder');
+      assertEq(testVars.loanDataAfter[i].bidAmount, 0, 'bidAmount');
+      assertEq(testVars.loanDataAfter[i].borrowAmount, 0, 'borrowAmount');
+    }
+
+    uint256 availableLiquidityAfter = getAssetData(tsCommonPoolId, address(tsWETH), Constants.ASSET_TYPE_ERC20)
+      .availableSupply;
+    assertEq(
+      availableLiquidityAfter,
+      availableLiquidityBefore + testVars.totalBorrowAmount,
+      'available liquidity not eq'
+    );
+
+    testVars.poolBalanceAfter = tsWETH.balanceOf(address(tsPoolManager));
+    assertEq(testVars.poolBalanceAfter, testVars.poolBalanceBefore + extraAmount, 'tsPoolManager weth balance');
+
+    testVars.walletBalanceAfter1 = tsWETH.balanceOf(address(tsLiquidator1));
+    assertEq(testVars.walletBalanceAfter1, testVars.walletBalanceBefore1 - extraAmount, 'tsLiquidator1 weth balance');
+
+    testVars.walletBalanceAfter2 = tsWETH.balanceOf(address(tsBorrower1));
+    assertEq(testVars.walletBalanceAfter2, testVars.walletBalanceBefore2, 'tsBorrower1 balance');
+
+    assertEq(tsBAYC.balanceOf(address(tsLiquidator1)), erc721BalanceBefore1 + tokenIds.length, 'liquidator bayc');
+  }
 }

@@ -156,4 +156,89 @@ contract TestIntCrossLiquidateERC721 is TestWithCrossAction {
       'UAD:totalCrossSupply'
     );
   }
+
+  function test_Should_LiquidateOnlyCollateralClassGroupDebt() public {
+    prepareERC20(tsDepositor1, address(tsWETH), 100 ether);
+
+    uint256[] memory baycTokenIds = prepareCrossBAYC(tsBorrower1);
+    prepareCrossMAYC(tsBorrower1);
+
+    // same debt asset WETH borrowed in two different groups
+    uint8[] memory groups1 = new uint8[](1);
+    groups1[0] = tsLowRateGroupId;
+    uint256[] memory amounts1 = new uint256[](1);
+    amounts1[0] = 54 ether;
+    tsBorrower1.crossBorrowERC20(
+      tsCommonPoolId,
+      address(tsWETH),
+      groups1,
+      amounts1,
+      address(tsBorrower1),
+      address(tsBorrower1)
+    );
+
+    uint8[] memory groups3 = new uint8[](1);
+    groups3[0] = tsHighRateGroupId;
+    uint256[] memory amounts3 = new uint256[](1);
+    amounts3[0] = 8 ether;
+    tsBorrower1.crossBorrowERC20(
+      tsCommonPoolId,
+      address(tsWETH),
+      groups3,
+      amounts3,
+      address(tsBorrower1),
+      address(tsBorrower1)
+    );
+
+    uint256 baycPrice = tsBendNFTOracle.getAssetPrice(address(tsBAYC));
+    tsBendNFTOracle.setAssetPrice(address(tsBAYC), (baycPrice * 70) / 100);
+    tsBendNFTOracle.setAssetPrice(address(tsMAYC), 2 ether);
+
+    TestUserAccountData memory accountData = getUserAccountData(address(tsBorrower1), tsCommonPoolId);
+    assertLt(accountData.healthFactor, 1e18, 'global healthFactor not lt 1');
+
+    (, uint256 group1DebtBefore, , ) = tsPoolLens.getUserAssetGroupData(
+      address(tsBorrower1),
+      tsCommonPoolId,
+      address(tsWETH),
+      tsLowRateGroupId
+    );
+    (, uint256 group3DebtBefore, , ) = tsPoolLens.getUserAssetGroupData(
+      address(tsBorrower1),
+      tsCommonPoolId,
+      address(tsWETH),
+      tsHighRateGroupId
+    );
+    assertGt(group1DebtBefore, 0, 'group1 debt not gt 0');
+    assertGt(group3DebtBefore, 0, 'group3 debt not gt 0');
+
+    uint256[] memory liqTokenIds = new uint256[](1);
+    liqTokenIds[0] = baycTokenIds[0];
+
+    tsLiquidator1.approveERC20(address(tsWETH), type(uint256).max);
+    tsLiquidator1.crossLiquidateERC721(
+      tsCommonPoolId,
+      address(tsBorrower1),
+      address(tsBAYC),
+      liqTokenIds,
+      address(tsWETH),
+      false
+    );
+
+    (, uint256 group1DebtAfter, , ) = tsPoolLens.getUserAssetGroupData(
+      address(tsBorrower1),
+      tsCommonPoolId,
+      address(tsWETH),
+      tsLowRateGroupId
+    );
+    (, uint256 group3DebtAfter, , ) = tsPoolLens.getUserAssetGroupData(
+      address(tsBorrower1),
+      tsCommonPoolId,
+      address(tsWETH),
+      tsHighRateGroupId
+    );
+
+    assertLt(group1DebtAfter, group1DebtBefore, 'group1 debt not decreased');
+    assertEq(group3DebtAfter, group3DebtBefore, 'group3 debt changed');
+  }
 }

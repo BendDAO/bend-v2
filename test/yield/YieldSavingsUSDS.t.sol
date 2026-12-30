@@ -336,6 +336,56 @@ contract TestYieldSavingsUSDS is TestWithPrepare {
     assertEq(testVars.state, 0, 'owner - state not eq');
   }
 
+  function test_Should_collectFeeToTreasuryWhenFineExceedsRemain() public {
+    YieldTestVars memory testVars;
+
+    prepareUSDS(tsDepositor1);
+
+    uint256[] memory tokenIds = prepareIsolateBAYC(tsBorrower1);
+
+    uint256 stakeAmount = tsYieldSavingsUSDS.getNftValueInUnderlyingAsset(address(tsBAYC));
+    stakeAmount = (stakeAmount * 80) / 100;
+
+    tsHEVM.prank(address(tsBorrower1));
+    address yieldAccount = tsYieldSavingsUSDS.createYieldAccount(address(tsBorrower1));
+
+    tsHEVM.prank(address(tsBorrower1));
+    tsYieldSavingsUSDS.stake(tsCommonPoolId, address(tsBAYC), tokenIds[0], stakeAmount);
+
+    // make yield exceed debt but by less than the unstake fine
+    uint256 deltaAmount = (stakeAmount * 5) / 10000;
+    tsHEVM.prank(address(tsDepositor1));
+    tsUSDS.approve(address(tsSUSDS), type(uint256).max);
+    tsHEVM.prank(address(tsDepositor1));
+    tsSUSDS.rebase(yieldAccount, deltaAmount);
+
+    adjustNftPrice(address(tsBAYC), 100);
+
+    tsHEVM.prank(address(tsPoolAdmin));
+    tsYieldSavingsUSDS.setBotAdmin(address(tsBorrower2));
+
+    uint256 unstakeFine = 50e18;
+    tsHEVM.prank(address(tsBorrower2));
+    tsYieldSavingsUSDS.unstake(tsCommonPoolId, address(tsBAYC), tokenIds[0], unstakeFine);
+
+    tsHEVM.prank(address(tsBorrower1));
+    tsUSDS.approve(address(tsYieldSavingsUSDS), type(uint256).max);
+
+    tsHEVM.prank(address(tsBorrower1));
+    tsYieldSavingsUSDS.repay(tsCommonPoolId, address(tsBAYC), tokenIds[0]);
+
+    (testVars.poolId, testVars.state, testVars.debtAmount, testVars.yieldAmount) = tsYieldSavingsUSDS.getNftStakeData(
+      address(tsBAYC),
+      tokenIds[0]
+    );
+    assertEq(testVars.state, 0, 'state not eq');
+
+    uint256 treasuryBalanceBefore = tsUSDS.balanceOf(tsTreasury);
+    tsHEVM.prank(address(tsPoolAdmin));
+    tsYieldSavingsUSDS.collectFeeToTreasury();
+    assertEq(tsUSDS.balanceOf(tsTreasury) - treasuryBalanceBefore, unstakeFine, 'treasury fee');
+  }
+
   function adjustNftPrice(address nftAsset, uint256 percentage) internal {
     uint256 oldPrice = tsBendNFTOracle.getAssetPrice(nftAsset);
     uint256 newPrice = (oldPrice * percentage) / 1e4;

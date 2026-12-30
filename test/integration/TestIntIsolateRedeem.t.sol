@@ -189,4 +189,47 @@ contract TestIntIsolateRedeem is TestWithIsolateAction {
       'tsBorrower1 balance'
     );
   }
+
+  function test_RevertIf_RedeemByNonOwner() public {
+    prepareWETH(tsDepositor1);
+
+    // victim has an isolate loan under auction
+    uint256[] memory victimTokenIds = prepareIsolateBAYC(tsBorrower1);
+    uint256[] memory victimLoanTokenIds = new uint256[](1);
+    victimLoanTokenIds[0] = victimTokenIds[0];
+
+    prepareBorrow(tsBorrower1, address(tsBAYC), victimLoanTokenIds, address(tsWETH));
+
+    advanceTimes(365 days);
+    actionSetNftPrice(address(tsBAYC), 6500);
+    prepareAuction(tsLiquidator1, address(tsBAYC), victimLoanTokenIds, address(tsWETH));
+
+    TestLoanData[] memory loanDataBefore = getIsolateLoanData(tsCommonPoolId, address(tsBAYC), victimLoanTokenIds);
+    uint256[] memory redeemAmounts = new uint256[](victimLoanTokenIds.length);
+    for (uint256 i = 0; i < victimLoanTokenIds.length; i++) {
+      redeemAmounts[i] = loanDataBefore[i].redeemAmount;
+    }
+
+    // attacker has an isolate borrow in the same debt asset and group
+    uint256[] memory attackerTokenIds = prepareIsolateBAYC(tsBorrower2);
+    uint256[] memory attackerLoanTokenIds = new uint256[](1);
+    attackerLoanTokenIds[0] = attackerTokenIds[0];
+    uint256[] memory borrowAmounts = new uint256[](1);
+    borrowAmounts[0] = redeemAmounts[0];
+
+    tsBorrower2.isolateBorrow(
+      tsCommonPoolId,
+      address(tsBAYC),
+      attackerLoanTokenIds,
+      address(tsWETH),
+      borrowAmounts,
+      address(tsBorrower2),
+      address(tsBorrower2)
+    );
+
+    tsBorrower2.approveERC20(address(tsWETH), type(uint256).max);
+
+    tsHEVM.expectRevert(bytes(Errors.ISOLATE_LOAN_OWNER_NOT_MATCH));
+    tsBorrower2.isolateRedeem(tsCommonPoolId, address(tsBAYC), victimLoanTokenIds, address(tsWETH), redeemAmounts);
+  }
 }

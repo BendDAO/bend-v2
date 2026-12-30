@@ -16,7 +16,6 @@ import {ResultTypes} from '../types/ResultTypes.sol';
 
 import {WadRayMath} from '../math/WadRayMath.sol';
 import {PercentageMath} from '../math/PercentageMath.sol';
-import {KVSortUtils} from '../helpers/KVSortUtils.sol';
 
 import {StorageSlot} from './StorageSlot.sol';
 import {VaultLogic} from './VaultLogic.sol';
@@ -39,6 +38,7 @@ library LiquidationLogic {
     uint256 actualDebtToLiquidate;
     uint256 remainDebtToLiquidate;
     uint256 actualCollateralToLiquidate;
+    uint256 collateralGroupHealthFactor;
     ResultTypes.UserAccountResult userAccountResult;
   }
 
@@ -75,8 +75,9 @@ library LiquidationLogic {
       vars.priceOracle
     );
 
+    vars.collateralGroupHealthFactor = _getGroupHealthFactor(vars.userAccountResult, collateralAssetData.classGroup);
     require(
-      vars.userAccountResult.healthFactor < Constants.HEALTH_FACTOR_LIQUIDATION_THRESHOLD,
+      vars.collateralGroupHealthFactor < Constants.HEALTH_FACTOR_LIQUIDATION_THRESHOLD,
       Errors.HEALTH_FACTOR_NOT_BELOW_LIQUIDATION_THRESHOLD
     );
 
@@ -85,7 +86,8 @@ library LiquidationLogic {
       poolData,
       debtAssetData,
       params,
-      vars.userAccountResult.healthFactor
+      vars.collateralGroupHealthFactor,
+      collateralAssetData.classGroup
     );
     require(vars.userTotalDebt > 0, Errors.USER_DEBT_BORROWED_ZERO);
 
@@ -110,7 +112,8 @@ library LiquidationLogic {
       poolData,
       debtAssetData,
       params.borrower,
-      vars.actualDebtToLiquidate
+      vars.actualDebtToLiquidate,
+      collateralAssetData.classGroup
     );
     require(vars.remainDebtToLiquidate == 0, Errors.LIQUIDATE_REPAY_DEBT_FAILED);
 
@@ -155,6 +158,7 @@ library LiquidationLogic {
     uint256 actualCollateralToLiquidate;
     uint256 actualDebtToLiquidate;
     uint256 remainDebtToLiquidate;
+    uint256 collateralGroupHealthFactor;
     ResultTypes.UserAccountResult userAccountResult;
   }
 
@@ -190,8 +194,12 @@ library LiquidationLogic {
       vars.priceOracle
     );
 
+    vars.collateralGroupHealthFactor = _getGroupHealthFactor(
+      vars.userAccountResult,
+      collateralAssetData.classGroup
+    );
     require(
-      vars.userAccountResult.healthFactor < Constants.HEALTH_FACTOR_LIQUIDATION_THRESHOLD,
+      vars.collateralGroupHealthFactor < Constants.HEALTH_FACTOR_LIQUIDATION_THRESHOLD,
       Errors.HEALTH_FACTOR_NOT_BELOW_LIQUIDATION_THRESHOLD
     );
 
@@ -214,7 +222,8 @@ library LiquidationLogic {
       poolData,
       debtAssetData,
       params.borrower,
-      vars.actualDebtToLiquidate
+      vars.actualDebtToLiquidate,
+      collateralAssetData.classGroup
     );
     if (vars.remainDebtToLiquidate > 0) {
       // transfer the remain debt asset to the user as new supplied collateral
@@ -298,70 +307,66 @@ library LiquidationLogic {
     InterestLogic.updateInterestRates(poolData, collateralAssetData, 0, 0);
   }
 
+  function _getGroupHealthFactor(
+    ResultTypes.UserAccountResult memory userAccountResult,
+    uint8 groupId
+  ) internal pure returns (uint256) {
+    return
+      GenericLogic.calculateHealthFactorFromBalances(
+        userAccountResult.allGroupsCollateralInBaseCurrency[groupId],
+        userAccountResult.allGroupsDebtInBaseCurrency[groupId],
+        userAccountResult.allGroupsAvgLiquidationThreshold[groupId]
+      );
+  }
+
   /**
-   * @notice Burns the debt of the user up to the amount being repaid by the liquidator.
+   * @notice Burns the debt of the user in the collateral's class group up to the amount being repaid by the liquidator.
    */
   function _repayUserERC20Debt(
     DataTypes.PoolData storage /*poolData*/,
     DataTypes.AssetData storage debtAssetData,
     address user,
-    uint256 actualDebtToLiquidate
+    uint256 actualDebtToLiquidate,
+    uint8 classGroup
   ) internal returns (uint256) {
-    // sort group id from lowest interest rate to highest
-    uint256[] memory assetGroupIds = debtAssetData.groupList.values();
-    KVSortUtils.KeyValue[] memory groupRateList = new KVSortUtils.KeyValue[](assetGroupIds.length);
-    for (uint256 i = 0; i < groupRateList.length; i++) {
-      DataTypes.GroupData storage loopGroupData = debtAssetData.groupLookup[uint8(assetGroupIds[i])];
-      groupRateList[i].key = assetGroupIds[i];
-      groupRateList[i].val = loopGroupData.borrowRate;
-    }
-    KVSortUtils.sort(groupRateList);
+    DataTypes.GroupData storage groupData = debtAssetData.groupLookup[classGroup];
 
-    // repay group debt one by one, but from highest to lowest
     uint256 remainDebtToLiquidate = actualDebtToLiquidate;
-    for (uint256 i = 0; i < groupRateList.length; i++) {
-      uint256 reverseIdx = (groupRateList.length - 1) - i;
-      DataTypes.GroupData storage loopGroupData = debtAssetData.groupLookup[uint8(groupRateList[reverseIdx].key)];
-
-      uint256 curDebtRepayAmount = VaultLogic.erc20GetUserCrossBorrowInGroup(
-        loopGroupData,
-        user,
-        loopGroupData.borrowIndex
-      );
-      // just ignore if no debt in the group
-      if (curDebtRepayAmount == 0) {
-        continue;
-      }
-
-      // only repaid the max actual debt in the group
-      if (curDebtRepayAmount > remainDebtToLiquidate) {
-        curDebtRepayAmount = remainDebtToLiquidate;
-        remainDebtToLiquidate = 0;
-      } else {
-        remainDebtToLiquidate -= curDebtRepayAmount;
-      }
-      VaultLogic.erc20DecreaseCrossBorrow(loopGroupData, user, curDebtRepayAmount);
-
-      if (remainDebtToLiquidate == 0) {
-        break;
-      }
+    uint256 curDebtRepayAmount = VaultLogic.erc20GetUserCrossBorrowInGroup(groupData, user, groupData.borrowIndex);
+    if (curDebtRepayAmount == 0) {
+      return remainDebtToLiquidate;
     }
+
+    // only repaid the max actual debt in the group
+    if (curDebtRepayAmount > remainDebtToLiquidate) {
+      curDebtRepayAmount = remainDebtToLiquidate;
+      remainDebtToLiquidate = 0;
+    } else {
+      remainDebtToLiquidate -= curDebtRepayAmount;
+    }
+    VaultLogic.erc20DecreaseCrossBorrow(groupData, user, curDebtRepayAmount);
 
     return remainDebtToLiquidate;
   }
 
   /**
-   * @notice Calculates the total debt of the user and the actual amount to liquidate depending on the health factor
-   * and corresponding close factor.
+   * @notice Calculates the total debt of the user in the collateral's class group and the actual amount to liquidate
+   * depending on the health factor and corresponding close factor.
    * @dev If the Health Factor is below CLOSE_FACTOR_HF_THRESHOLD, the close factor is increased to MAX_LIQUIDATION_CLOSE_FACTOR
    */
   function _calculateUserERC20Debt(
-    DataTypes.PoolData storage poolData,
+    DataTypes.PoolData storage /*poolData*/,
     DataTypes.AssetData storage debtAssetData,
     InputTypes.ExecuteCrossLiquidateERC20Params memory params,
-    uint256 healthFactor
+    uint256 healthFactor,
+    uint8 classGroup
   ) internal view returns (uint256, uint256) {
-    uint256 userTotalDebt = VaultLogic.erc20GetUserCrossBorrowInAsset(poolData, debtAssetData, params.borrower);
+    DataTypes.GroupData storage debtGroupData = debtAssetData.groupLookup[classGroup];
+    uint256 userTotalDebt = VaultLogic.erc20GetUserCrossBorrowInGroup(
+      debtGroupData,
+      params.borrower,
+      debtGroupData.borrowIndex
+    );
 
     // Whether 50% or 100% debt can be liquidated (covered)
     uint256 closeFactor = healthFactor > Constants.CLOSE_FACTOR_HF_THRESHOLD
@@ -494,10 +499,13 @@ library LiquidationLogic {
     vars.debtAssetUnit = 10 ** debtAssetData.underlyingDecimals;
     vars.debtAssetPrice = oracle.getAssetPrice(params.debtAsset);
 
-    // calculate the debt should be covered by the liquidated collateral of user
-    vars.collateralTotalDebtToCover =
-      (liqVars.userAccountResult.inputCollateralInBaseCurrency * liqVars.userAccountResult.totalDebtInBaseCurrency) /
-      liqVars.userAccountResult.totalCollateralInBaseCurrency;
+    // calculate the debt should be covered by the liquidated collateral of user in the collateral's class group
+    uint8 classGroup = collateralAssetData.classGroup;
+    uint256 groupCollateral = liqVars.userAccountResult.allGroupsCollateralInBaseCurrency[classGroup];
+    uint256 groupDebt = liqVars.userAccountResult.allGroupsDebtInBaseCurrency[classGroup];
+    vars.collateralTotalDebtToCover = groupCollateral == 0
+      ? 0
+      : (liqVars.userAccountResult.inputCollateralInBaseCurrency * groupDebt) / groupCollateral;
     vars.collateralItemDebtToCover = vars.collateralTotalDebtToCover / liqVars.userCollateralBalance;
 
     // using highest price as final liquidate price, all price and debt are based on base currency
@@ -544,7 +552,11 @@ library LiquidationLogic {
       getDataParams.collateralAsset,
       vars.priceOracle
     );
-    if (vars.userAccountResult.healthFactor >= Constants.HEALTH_FACTOR_LIQUIDATION_THRESHOLD) {
+    uint256 collateralGroupHealthFactor = _getGroupHealthFactor(
+      vars.userAccountResult,
+      collateralAssetData.classGroup
+    );
+    if (collateralGroupHealthFactor >= Constants.HEALTH_FACTOR_LIQUIDATION_THRESHOLD) {
       return (0, 0);
     }
 
@@ -557,7 +569,8 @@ library LiquidationLogic {
         poolData,
         debtAssetData,
         erc20Params,
-        vars.userAccountResult.healthFactor
+        collateralGroupHealthFactor,
+        collateralAssetData.classGroup
       );
 
       vars.userCollateralBalance = VaultLogic.erc20GetUserCrossSupply(

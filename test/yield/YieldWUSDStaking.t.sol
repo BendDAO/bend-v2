@@ -389,6 +389,64 @@ contract TestYieldWUSDStaking is TestWithPrepare {
     assertEq(testVars.state, 0, 'owner - state not eq');
   }
 
+  function test_Should_collectFeeToTreasuryWhenFineExceedsRemain() public {
+    YieldTestVars memory testVars;
+
+    prepareWUSD(tsDepositor1);
+
+    uint256[] memory tokenIds = prepareIsolateBAYC(tsBorrower1);
+
+    uint256 stakeAmount = tsYieldWUSDStaking.getNftValueInUnderlyingAsset(address(tsBAYC));
+    stakeAmount = (stakeAmount * 80) / 100;
+
+    tsHEVM.prank(address(tsBorrower1));
+    tsYieldWUSDStaking.createYieldAccount(address(tsBorrower1));
+
+    tsHEVM.prank(address(tsBorrower1));
+    tsYieldWUSDStaking.stake(tsCommonPoolId, address(tsBAYC), tokenIds[0], stakeAmount, wusdStakingPoolId);
+
+    // make premature unstake yield exceed debt but by less than the fine
+    tsWUSDStaking.setBasicAPY(200000);
+
+    IWUSDStaking.StakingPool memory stakingPool = tsWUSDStaking.getStakingPoolDetails(wusdStakingPoolId);
+    advanceTimes(stakingPool.stakingPeriod - 1 days);
+
+    adjustNftPrice(address(tsBAYC), 100);
+
+    tsHEVM.prank(address(tsPoolAdmin));
+    tsYieldWUSDStaking.setBotAdmin(address(tsBorrower2));
+
+    uint256 unstakeFine = 500e6;
+    tsHEVM.prank(address(tsBorrower2));
+    tsYieldWUSDStaking.unstake(tsCommonPoolId, address(tsBAYC), tokenIds[0], unstakeFine);
+
+    advanceTimes(tsWUSDStaking.getCooldownDuration());
+
+    (, testVars.withdrawAmount, ) = tsYieldWUSDStaking.getNftUnstakeData(address(tsBAYC), tokenIds[0]);
+    uint256 debtAmount = tsYieldWUSDStaking.getNftDebtInUnderlyingAsset(address(tsBAYC), tokenIds[0]);
+    assertGt(testVars.withdrawAmount, debtAmount, 'yield not gt debt');
+    assertLt(testVars.withdrawAmount - debtAmount, unstakeFine, 'remain not lt fine');
+
+    tsDepositor1.transferERC20(address(tsWUSD), address(tsWUSDStaking), 100_000e6);
+
+    tsHEVM.prank(address(tsBorrower1));
+    tsWUSD.approve(address(tsYieldWUSDStaking), type(uint256).max);
+
+    tsHEVM.prank(address(tsBorrower1));
+    tsYieldWUSDStaking.repay(tsCommonPoolId, address(tsBAYC), tokenIds[0]);
+
+    (testVars.poolId, testVars.state, testVars.debtAmount, testVars.yieldAmount) = tsYieldWUSDStaking.getNftStakeData(
+      address(tsBAYC),
+      tokenIds[0]
+    );
+    assertEq(testVars.state, 0, 'state not eq');
+
+    uint256 treasuryBalanceBefore = tsWUSD.balanceOf(tsTreasury);
+    tsHEVM.prank(address(tsPoolAdmin));
+    tsYieldWUSDStaking.collectFeeToTreasury();
+    assertEq(tsWUSD.balanceOf(tsTreasury) - treasuryBalanceBefore, unstakeFine, 'treasury fee');
+  }
+
   function adjustNftPrice(address nftAsset, uint256 percentage) internal {
     uint256 oldPrice = tsBendNFTOracle.getAssetPrice(nftAsset);
     uint256 newPrice = (oldPrice * percentage) / 1e4;
