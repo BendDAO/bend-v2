@@ -8,18 +8,26 @@ import '@forge-std/Test.sol';
 contract TestPercentageMath is Test {
   Vm public tsHEVM = Vm(HEVM_ADDRESS);
 
+  function percentMul(uint256 value, uint256 percentage) external pure returns (uint256) {
+    return PercentageMath.percentMul(value, percentage);
+  }
+
+  function percentDiv(uint256 value, uint256 percentage) external pure returns (uint256) {
+    return PercentageMath.percentDiv(value, percentage);
+  }
+
   function test_Revert_PercentMul() public {
     uint256 value = type(uint256).max;
 
     tsHEVM.expectRevert();
-    PercentageMath.percentMul(value, PercentageMath.PERCENTAGE_FACTOR);
+    this.percentMul(value, PercentageMath.PERCENTAGE_FACTOR);
   }
 
   function test_Revert_PercentDiv() public {
     uint256 value = type(uint256).max;
 
     tsHEVM.expectRevert();
-    PercentageMath.percentDiv(value, 0);
+    this.percentDiv(value, 0);
   }
 
   function test_Should_PercentMul() public {
